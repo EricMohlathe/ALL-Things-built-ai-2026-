@@ -95,6 +95,25 @@ class Engine(unittest.TestCase):
         reasons = [s["reason"] for s in res["signals"] if not s["taken"]]
         self.assertIn("limit not filled", reasons)
 
+    def test_a_limit_fill_bar_never_credits_its_open_or_target(self):
+        # The bar opens above the target, then falls to the buy limit: the open came BEFORE the fill,
+        # so it must not be booked as a target exit (this inflated GM12 / GM11 results).
+        rows = flat(12)
+        rows[3] = (1.1060, 1.1065, 1.0980, 1.0990)          # open 1.1060 > target 1.1020, low reaches limit 1.0985
+        st = Script({2: engine.Signal("buy", 1.0950, 1.1020, entry=1.0985, expiry_bars=5)})
+        t = engine.run(bars_from(rows), st, EURUSD, cfg=self.NOCOST)["trades"][0]
+        self.assertEqual(t["entry"], 1.0985)
+        self.assertNotEqual(t["exit"], 1.1060)
+        self.assertGreater(t["bars"], 1)                     # the target can only be reached from the next bar
+
+    def test_a_limit_fill_bar_that_reaches_the_stop_is_a_loss_at_the_stop(self):
+        rows = flat(12)
+        rows[3] = (1.1060, 1.1065, 1.0940, 1.0990)          # fills at 1.0985, the same bar reaches the stop 1.0950
+        st = Script({2: engine.Signal("buy", 1.0950, 1.1020, entry=1.0985, expiry_bars=5)})
+        t = engine.run(bars_from(rows), st, EURUSD, cfg=self.NOCOST)["trades"][0]
+        self.assertEqual(t["outcome"], "stop")
+        self.assertAlmostEqual(t["r"], -1.0)
+
     def test_signals_while_in_a_trade_are_logged_not_taken(self):
         st = Script({2: engine.Signal("buy", 1.0950, 1.1100), 3: engine.Signal("sell", 1.1100, 1.0900)})
         res = engine.run(bars_from(flat(10)), st, EURUSD, cfg=self.NOCOST)

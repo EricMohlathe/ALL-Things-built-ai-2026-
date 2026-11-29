@@ -212,6 +212,18 @@ def _manage(pos, i, o, h, l, c, bars, atr_l, slip):
     pos["mae"] = max(pos["mae"], adverse / risk)
     pos["mfe"] = max(pos["mfe"], favor / risk)
     st, tg = pos["stop"], pos["target"]
+    if pos["entry_i"] == i and not pos["first_bar_open"]:
+        # A limit filled inside this bar: the bar's open and any extreme may have come BEFORE the fill,
+        # so the target cannot be credited here and the open is not an exit price. Only a stop that this
+        # bar reaches can be assumed (the worst case). The target is checked from the next bar on.
+        if long and l <= st:
+            pos["exit"], pos["outcome"] = st - slip, "stop"
+        elif not long and h >= st:
+            pos["exit"], pos["outcome"] = st + slip, "stop"
+        if "outcome" in pos:
+            pos["exit_i"] = i
+            return True
+        tg = None
     if long:
         if l <= st:
             pos["exit"] = min(o, st) - slip if o < st else st - slip
